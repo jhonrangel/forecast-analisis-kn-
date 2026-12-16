@@ -1,0 +1,6 @@
+{
+  "name": "KN Capacity Forecast",
+  "description": "Plataforma corporativa de análisis de capacidad de almacenamiento, proyección multi-escenario y seguimiento diario de forecast Inbound, B2B y B2C.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
