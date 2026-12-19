@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck2,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  RotateCcw,
   Sliders,
   TrendingUp,
 } from 'lucide-react';
@@ -59,7 +60,56 @@ export const AnnualProjectionTab: React.FC<Props> = ({
   const [hoveredGauge, setHoveredGauge] = useState<number | null>(null);
   const [hoverChartIdx, setHoverChartIdx] = useState<number | null>(null);
   const [hoverBarIdx, setHoverBarIdx] = useState<number | null>(null);
+  const [chartReplayKey, setChartReplayKey] = useState(0);
+  const [curveScrollKey, setCurveScrollKey] = useState(0);
+  const curveCardRef = useRef<HTMLDivElement | null>(null);
+  const curveVisibleRef = useRef<boolean>(false);
+  const [barsScrollKey, setBarsScrollKey] = useState(0);
+  const barsCardRef = useRef<HTMLDivElement | null>(null);
+  const barsVisibleRef = useRef<boolean>(false);
   const [showCapEditor, setShowCapEditor] = useState(false);
+
+  // Re-run the "rayita" curve-draw animation every time the user scrolls down to the chart
+  useEffect(() => {
+    const el = curveCardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && !curveVisibleRef.current) {
+          curveVisibleRef.current = true;
+          setCurveScrollKey((k) => k + 1);
+        } else if (!entry.isIntersecting && entry.intersectionRatio === 0) {
+          curveVisibleRef.current = false;
+        }
+      },
+      { threshold: [0, 0.25] }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  // Re-run the staggered wave-spring bar animation every time the user scrolls to Ingresos vs Salidas
+  useEffect(() => {
+    const el = barsCardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && !barsVisibleRef.current) {
+          barsVisibleRef.current = true;
+          setBarsScrollKey((k) => k + 1);
+        } else if (!entry.isIntersecting && entry.intersectionRatio === 0) {
+          barsVisibleRef.current = false;
+        }
+      },
+      { threshold: [0, 0.25] }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   // Quick editor form state
   const [inInput, setInInput] = useState('0');
@@ -919,10 +969,10 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                 Curva de Stock Final vs Capacidad ({scenarioMode === '100' ? '100%' : `${annual.config.altScenarioPct}%`})
               </h3>
               <p className="text-xs text-slate-500">
-                Pasa el mouse sobre cualquier mes para ver % de ocupación HSA+RACK y +Cap Mzz
+                Pasa el mouse sobre cualquier mes para ver ocupación, disponible o sobrepaso
               </p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#043366]" /> Stock Final
               </span>
@@ -932,24 +982,76 @@ export const AnnualProjectionTab: React.FC<Props> = ({
               <span className="inline-flex items-center gap-1">
                 <span className="w-3 h-0.5 bg-red-600" /> Total +MZZ
               </span>
+              <button
+                type="button"
+                onClick={() => setChartReplayKey((k) => k + 1)}
+                title="Repetir animación de carga"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-[#0099DA]/50 hover:text-[#043366] text-slate-600 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Animar
+              </button>
             </div>
           </div>
 
-          <div className="relative overflow-hidden">
+          <div ref={curveCardRef} className="relative overflow-hidden rounded-xl">
             <svg
+              key={`curve-${chartReplayKey}-${curveScrollKey}-${selectedYear}-${unitMode}-${scenarioMode}`}
               viewBox={`0 0 ${lw} ${lh}`}
               className="w-full h-auto select-none"
               onMouseLeave={() => setHoverChartIdx(null)}
             >
               <defs>
                 <linearGradient id="annGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#0099DA" stopOpacity={0.22} />
+                  <stop offset="0%" stopColor="#0099DA" stopOpacity={0.28} />
+                  <stop offset="65%" stopColor="#0099DA" stopOpacity={0.08} />
                   <stop offset="100%" stopColor="#0099DA" stopOpacity={0} />
                 </linearGradient>
+                <linearGradient id="annLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#043366" />
+                  <stop offset="50%" stopColor="#0099DA" />
+                  <stop offset="100%" stopColor="#043366" />
+                </linearGradient>
+                <linearGradient id="annLineAlertGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#043366" />
+                  <stop offset="45%" stopColor="#D97706" />
+                  <stop offset="100%" stopColor="#DC2626" />
+                </linearGradient>
+                <linearGradient id="annZoneMzz" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.14} />
+                  <stop offset="100%" stopColor="#F59E0B" stopOpacity={0.03} />
+                </linearGradient>
+                <linearGradient id="annZoneOver" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#DC2626" stopOpacity={0.16} />
+                  <stop offset="100%" stopColor="#DC2626" stopOpacity={0.04} />
+                </linearGradient>
+                <linearGradient id="annSpotlight" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0099DA" stopOpacity={0.14} />
+                  <stop offset="100%" stopColor="#0099DA" stopOpacity={0.02} />
+                </linearGradient>
                 <filter id="annGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0099DA" floodOpacity="0.4" />
+                  <feDropShadow dx="0" dy="2.5" stdDeviation="4" floodColor="#0099DA" floodOpacity="0.55" />
+                </filter>
+                <filter id="annAlertGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="2.5" stdDeviation="4.5" floodColor="#DC2626" floodOpacity="0.52" />
                 </filter>
               </defs>
+
+              {/* Soft Overflow Warning Bands */}
+              <rect
+                x={lpad.left}
+                y={lpad.top}
+                width={lplotW}
+                height={Math.max(0, ly(capCeiling) - lpad.top)}
+                fill="url(#annZoneOver)"
+              />
+              <rect
+                x={lpad.left}
+                y={ly(capCeiling)}
+                width={lplotW}
+                height={Math.max(0, ly(baseCeiling) - ly(capCeiling))}
+                fill="url(#annZoneMzz)"
+              />
 
               {[0, 0.25, 0.5, 0.75, 1].map((f, idx) => {
                 const v = maxLineVal * f;
@@ -976,21 +1078,39 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                 );
               })}
 
-              {/* Capacity Thresholds */}
+              {/* Hover Column Spotlight */}
+              {hoverChartIdx !== null && chartRows[hoverChartIdx] && (() => {
+                const colW = Math.max(24, lplotW / Math.max(1, chartRows.length - 1));
+                const cx = lx(hoverChartIdx);
+                return (
+                  <rect
+                    x={Math.max(lpad.left, cx - colW / 2)}
+                    y={lpad.top}
+                    width={Math.min(colW, lw - lpad.right - Math.max(lpad.left, cx - colW / 2))}
+                    height={lplotH}
+                    rx={6}
+                    fill="url(#annSpotlight)"
+                    className="pointer-events-none transition-all duration-150"
+                  />
+                );
+              })()}
+
+              {/* Capacity Thresholds (animated dash march when hovering!) */}
               <line
                 x1={lpad.left}
                 y1={ly(baseCeiling)}
                 x2={lw - lpad.right}
                 y2={ly(baseCeiling)}
                 stroke="#D97706"
-                strokeDasharray="5 4"
-                strokeWidth={1.3}
+                strokeDasharray="6 4"
+                strokeWidth={hoverChartIdx !== null ? 1.8 : 1.3}
+                className={hoverChartIdx !== null ? 'kn-threshold-march' : ''}
               />
               <text
                 x={lw - lpad.right - 4}
                 y={ly(baseCeiling) - 5}
                 textAnchor="end"
-                className="fill-amber-700 text-[10px] font-medium"
+                className="fill-amber-700 text-[10px] font-semibold"
               >
                 HSA+RACK ({formatInt(baseCeiling)})
               </text>
@@ -1002,7 +1122,8 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                 y2={ly(capCeiling)}
                 stroke="#DC2626"
                 strokeDasharray="6 4"
-                strokeWidth={1.4}
+                strokeWidth={hoverChartIdx !== null ? 1.9 : 1.4}
+                className={hoverChartIdx !== null ? 'kn-threshold-march' : ''}
               />
               <text
                 x={lw - lpad.right - 4}
@@ -1013,20 +1134,107 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                 Total +MZZ ({formatInt(capCeiling)})
               </text>
 
-              {/* Area & Curve */}
+              {/* Animated Area & Curve Draw */}
               <path
                 d={`${smoothLine(
                   chartRows.map((c, i) => ({ x: lx(i), y: ly(c.endingStock) }))
                 )} L ${lx(chartRows.length - 1)} ${lpad.top + lplotH} L ${lx(0)} ${lpad.top + lplotH} Z`}
                 fill="url(#annGrad)"
+                className="kn-area-reveal"
               />
-              <path
-                d={smoothLine(chartRows.map((c, i) => ({ x: lx(i), y: ly(c.endingStock) })))}
-                fill="none"
-                stroke="#043366"
-                strokeWidth={2.8}
-                style={hoverChartIdx !== null ? { filter: 'url(#annGlow)' } : undefined}
-              />
+              {(() => {
+                const curvePathD = smoothLine(
+                  chartRows.map((c, i) => ({ x: lx(i), y: ly(c.endingStock) }))
+                );
+                const hovRow = hoverChartIdx !== null ? chartRows[hoverChartIdx] : null;
+                const hovPct = hovRow
+                  ? scenarioMode === '100'
+                    ? hovRow.pctCap100
+                    : hovRow.pctCapAlt
+                  : 0;
+                const isOver = hovPct >= 100;
+                return (
+                  <>
+                    {/* Main curve drawing smoothly from left to right */}
+                    <path
+                      pathLength={100}
+                      d={curvePathD}
+                      fill="none"
+                      stroke={
+                        hoverChartIdx !== null
+                          ? isOver
+                            ? 'url(#annLineAlertGrad)'
+                            : 'url(#annLineGrad)'
+                          : '#043366'
+                      }
+                      strokeWidth={hoverChartIdx !== null ? 3.6 : 2.8}
+                      strokeLinecap="round"
+                      className="kn-curve-draw transition-[stroke-width] duration-200"
+                      style={
+                        hoverChartIdx !== null
+                          ? { filter: isOver ? 'url(#annAlertGlow)' : 'url(#annGlow)' }
+                          : undefined
+                      }
+                    />
+                    {/* Luminous cyan traveling rayita gliding continuously along the curve */}
+                    {chartRows.length > 1 && (
+                      <>
+                        <path
+                          pathLength={100}
+                          d={curvePathD}
+                          fill="none"
+                          stroke={isOver ? '#F87171' : '#38BDF8'}
+                          strokeWidth={4.2}
+                          strokeLinecap="round"
+                          className="kn-curve-comet pointer-events-none"
+                          style={{
+                            filter: isOver ? 'url(#annAlertGlow)' : 'url(#annGlow)',
+                          }}
+                        />
+                        {/* Glowing lead orb riding the curve on draw reveal */}
+                        <g className="pointer-events-none">
+                          <circle r={6.5} fill="#38BDF8" opacity={0.32}>
+                            <animateMotion
+                              dur="1.25s"
+                              fill="freeze"
+                              path={curvePathD}
+                              calcMode="spline"
+                              keyPoints="0;1"
+                              keyTimes="0;1"
+                              keySplines="0.22 1 0.36 1"
+                            />
+                            <animate
+                              attributeName="opacity"
+                              values="0.38;0.38;0"
+                              keyTimes="0;0.82;1"
+                              dur="1.45s"
+                              fill="freeze"
+                            />
+                          </circle>
+                          <circle r={3.5} fill="#FFFFFF" stroke="#0099DA" strokeWidth={2}>
+                            <animateMotion
+                              dur="1.25s"
+                              fill="freeze"
+                              path={curvePathD}
+                              calcMode="spline"
+                              keyPoints="0;1"
+                              keyTimes="0;1"
+                              keySplines="0.22 1 0.36 1"
+                            />
+                            <animate
+                              attributeName="opacity"
+                              values="1;1;0"
+                              keyTimes="0;0.85;1"
+                              dur="1.45s"
+                              fill="freeze"
+                            />
+                          </circle>
+                        </g>
+                      </>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Crosshair */}
               {hoverChartIdx !== null && chartRows[hoverChartIdx] && (
@@ -1036,39 +1244,86 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                   x2={lx(hoverChartIdx)}
                   y2={lpad.top + lplotH}
                   stroke="#0099DA"
-                  strokeWidth={1.3}
+                  strokeWidth={1.4}
                   strokeDasharray="4 3"
                 />
               )}
 
-              {/* Points + X labels */}
+              {/* Points + Overflow Pulse Rings + X labels */}
               {chartRows.map((c, i) => {
                 const px = lx(i);
                 const py = ly(c.endingStock);
                 const isHov = hoverChartIdx === i;
                 const isFocused = focusedRow?.raw.id === c.raw.id;
                 const occPct = scenarioMode === '100' ? c.pctCap100 : c.pctCapAlt;
-                const ptColor = occPct >= 100 ? '#DC2626' : '#0099DA';
+                const isOver = occPct >= 100;
+                const isWarn = occPct >= 85 && !isOver;
+                const ptColor = isOver ? '#DC2626' : isWarn ? '#D97706' : '#0099DA';
 
                 return (
                   <g key={c.raw.id}>
+                    {/* Soft expanding ring on overflow or active hover */}
+                    {(isOver || isHov) && (
+                      <circle
+                        cx={px}
+                        cy={py}
+                        r={isHov ? 8.5 : 6.5}
+                        fill="none"
+                        stroke={ptColor}
+                        strokeWidth={isHov ? 2 : 1.5}
+                        className="kn-overflow-ring pointer-events-none"
+                      />
+                    )}
                     {(isHov || isFocused) && (
-                      <circle cx={px} cy={py} r={isHov ? 11 : 9} fill={ptColor} opacity={0.22} />
+                      <circle
+                        cx={px}
+                        cy={py}
+                        r={isHov ? 12 : 9.5}
+                        fill={ptColor}
+                        opacity={isHov ? 0.24 : 0.18}
+                        className="transition-all duration-150"
+                      />
                     )}
                     <circle
                       cx={px}
                       cy={py}
-                      r={isHov || isFocused ? 5.2 : 3}
+                      r={isHov ? 6 : isFocused ? 5.2 : isOver ? 4 : 3.2}
                       fill={isHov || isFocused ? '#FFFFFF' : ptColor}
                       stroke={ptColor}
-                      strokeWidth={isHov || isFocused ? 2.8 : 0}
+                      strokeWidth={isHov || isFocused ? 3 : 1.2}
+                      className="kn-point-pop transition-[r,stroke-width] duration-150"
+                      style={{ animationDelay: `${0.32 + i * 0.045}s` }}
                     />
+                    {isHov && (
+                      <text
+                        x={px}
+                        y={Math.max(lpad.top + 10, py - 14)}
+                        textAnchor="middle"
+                        className="text-[10px] font-mono-num font-bold pointer-events-none"
+                        fill={isOver ? '#DC2626' : '#043366'}
+                      >
+                        {formatPct(occPct)}
+                      </text>
+                    )}
+
+                    {/* X Axis label pill on hover/focus */}
+                    {(isHov || isFocused) && (
+                      <rect
+                        x={px - 18}
+                        y={lh - 22}
+                        width={36}
+                        height={16}
+                        rx={5}
+                        fill={isOver ? '#DC2626' : '#043366'}
+                        className="pointer-events-none"
+                      />
+                    )}
                     <text
                       x={px}
-                      y={lh - 10}
+                      y={lh - 10.5}
                       textAnchor="middle"
-                      className={`text-[9.5px] ${
-                        isHov || isFocused ? 'fill-[#043366] font-bold' : 'fill-slate-400'
+                      className={`text-[9.5px] pointer-events-none transition-colors ${
+                        isHov || isFocused ? 'fill-white font-bold' : 'fill-slate-500'
                       }`}
                     >
                       {c.raw.monthName.slice(0, 3)}
@@ -1093,53 +1348,87 @@ export const AnnualProjectionTab: React.FC<Props> = ({
               })}
             </svg>
 
-            {hoverChartIdx !== null && chartRows[hoverChartIdx] && (
-              <div
-                className="pointer-events-none absolute top-2 z-20 bg-[#043366]/95 text-white rounded-xl px-3.5 py-2.5 shadow-xl border border-[#0099DA]/40 text-xs min-w-[205px]"
-                style={{
-                  left:
-                    hoverChartIdx > chartRows.length * 0.58
-                      ? `calc(${((lx(hoverChartIdx) / lw) * 100).toFixed(1)}% - 220px)`
-                      : `calc(${((lx(hoverChartIdx) / lw) * 100).toFixed(1)}% + 12px)`,
-                }}
-              >
-                <div className="font-semibold border-b border-white/15 pb-1 mb-1">
-                  {chartRows[hoverChartIdx].raw.monthName} {selectedYear}
+            {hoverChartIdx !== null && chartRows[hoverChartIdx] && (() => {
+              const hr = chartRows[hoverChartIdx];
+              const pctBase = scenarioMode === '100' ? hr.pctCap100 : hr.pctCapAlt;
+              const pctTotal = scenarioMode === '100' ? hr.pctCapMzz100 : hr.pctCapMzzAlt;
+              const capRef = scenarioMode === '100' ? hr.capBase : hr.capAlt;
+              const deltaCap = capRef - hr.endingStock;
+              const isOver = pctBase >= 100;
+              const barColor = isOver ? '#EF4444' : pctBase >= 85 ? '#F59E0B' : '#38BDF8';
+
+              return (
+                <div
+                  className={`kn-tooltip-in pointer-events-none absolute top-2 z-20 bg-[#043366]/96 backdrop-blur-sm text-white rounded-xl px-3.5 py-2.5 shadow-2xl border text-xs min-w-[225px] ${
+                    isOver ? 'border-red-400/70' : 'border-[#0099DA]/50'
+                  }`}
+                  style={{
+                    left:
+                      hoverChartIdx > chartRows.length * 0.56
+                        ? `calc(${((lx(hoverChartIdx) / lw) * 100).toFixed(1)}% - 238px)`
+                        : `calc(${((lx(hoverChartIdx) / lw) * 100).toFixed(1)}% + 14px)`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold border-b border-white/15 pb-1.5 mb-2">
+                    <span>
+                      {hr.raw.monthName} {selectedYear}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        isOver
+                          ? 'bg-red-500/25 text-red-200'
+                          : pctBase >= 85
+                          ? 'bg-amber-500/25 text-amber-200'
+                          : 'bg-sky-400/20 text-sky-200'
+                      }`}
+                    >
+                      {isOver ? 'Sobrepaso' : pctBase >= 85 ? 'Alerta' : 'Óptimo'}
+                    </span>
+                  </div>
+                  <div className="space-y-1 font-mono-num text-[11px]">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">Stock Final:</span>
+                      <strong>
+                        {formatInt(hr.endingStock)} {unitSuffix}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">Cap. HSA+RACK:</span>
+                      <span>{formatInt(capRef)}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">% HSA+RACK:</span>
+                      <strong style={{ color: barColor }}>{formatPct(pctBase)}</strong>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">% Total +MZZ:</span>
+                      <strong>{formatPct(pctTotal)}</strong>
+                    </div>
+                    <div className="flex justify-between gap-4 pt-1 border-t border-white/10">
+                      <span className="text-sky-200">{deltaCap >= 0 ? 'Disponible:' : 'Exceso:'}</span>
+                      <strong className={deltaCap >= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                        {deltaCap >= 0 ? `+${formatInt(deltaCap)}` : formatInt(deltaCap)}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(2, pctBase))}%`,
+                        backgroundColor: barColor,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="space-y-0.5 font-mono-num text-[11px]">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-sky-200">Stock Final:</span>
-                    <strong>{formatInt(chartRows[hoverChartIdx].endingStock)}</strong>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-sky-200">% HSA+RACK:</span>
-                    <strong>
-                      {formatPct(
-                        scenarioMode === '100'
-                          ? chartRows[hoverChartIdx].pctCap100
-                          : chartRows[hoverChartIdx].pctCapAlt
-                      )}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-sky-200">% Total +MZZ:</span>
-                    <strong>
-                      {formatPct(
-                        scenarioMode === '100'
-                          ? chartRows[hoverChartIdx].pctCapMzz100
-                          : chartRows[hoverChartIdx].pctCapMzzAlt
-                      )}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </InteractiveCard>
 
         {/* Right: Monthly Inbound vs Outbound Bars */}
         <InteractiveCard className="xl:col-span-5 p-5">
-          <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 flex items-center gap-1.5">
                 <TrendingUp className="w-4 h-4 text-[#0099DA]" />
@@ -1149,131 +1438,326 @@ export const AnnualProjectionTab: React.FC<Props> = ({
                 {selectedYear === '2026' ? 'Enero – Diciembre' : 'Enero – Febrero 2027'} (clic para filtrar mes)
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#043366]" /> In
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0099DA]" /> Out
+              </span>
+              <button
+                type="button"
+                onClick={() => setBarsScrollKey((k) => k + 1)}
+                title="Repetir animación de barras"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-[#0099DA]/50 hover:text-[#043366] text-slate-600 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Animar
+              </button>
+            </div>
           </div>
 
-          <svg
-            viewBox={`0 0 ${bw} ${bh}`}
-            className="w-full h-auto select-none"
-            onMouseLeave={() => setHoverBarIdx(null)}
-          >
-            <defs>
-              <filter id="annBarGlow" x="-25%" y="-25%" width="150%" height="150%">
-                <feDropShadow dx="0" dy="2" stdDeviation="3.5" floodColor="#0099DA" floodOpacity="0.4" />
-              </filter>
-            </defs>
+          <div ref={barsCardRef} className="relative overflow-hidden rounded-xl">
+            <svg
+              key={`bars-${chartReplayKey}-${barsScrollKey}-${selectedYear}-${unitMode}`}
+              viewBox={`0 0 ${bw} ${bh}`}
+              className="w-full h-auto select-none"
+              onMouseLeave={() => setHoverBarIdx(null)}
+            >
+              <defs>
+                <linearGradient id="annInBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#1D6CC7" />
+                  <stop offset="55%" stopColor="#08427D" />
+                  <stop offset="100%" stopColor="#043366" />
+                </linearGradient>
+                <linearGradient id="annOutBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#7DD3FC" />
+                  <stop offset="50%" stopColor="#0099DA" />
+                  <stop offset="100%" stopColor="#0277BD" />
+                </linearGradient>
+                <linearGradient id="annBarSheen" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0} />
+                  <stop offset="50%" stopColor="#FFFFFF" stopOpacity={0.42} />
+                  <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="annBarSpot" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0099DA" stopOpacity={0.15} />
+                  <stop offset="100%" stopColor="#0099DA" stopOpacity={0.02} />
+                </linearGradient>
+                <linearGradient id="annBaseLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#043366" />
+                  <stop offset="50%" stopColor="#0099DA" />
+                  <stop offset="100%" stopColor="#38BDF8" />
+                </linearGradient>
+                <filter id="annBarGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="3" stdDeviation="4.5" floodColor="#0099DA" floodOpacity="0.55" />
+                </filter>
+              </defs>
 
-            {[0, 0.25, 0.5, 0.75, 1].map((f, idx) => {
-              const v = maxBar * f;
-              const y = bpad.top + bplotH - f * bplotH;
-              return (
-                <g key={idx}>
-                  <line
-                    x1={bpad.left}
-                    y1={y}
-                    x2={bw - bpad.right}
-                    y2={y}
-                    stroke="#E2E8F0"
-                    strokeDasharray={idx === 0 ? undefined : '3 3'}
-                  />
-                  <text
-                    x={bpad.left - 8}
-                    y={y + 4}
-                    textAnchor="end"
-                    className="fill-slate-400 text-[10px] font-mono-num"
-                  >
-                    {v >= 1000000 ? `${(v / 1000000).toFixed(1)}M` : `${Math.round(v / 1000)}k`}
-                  </text>
-                </g>
-              );
-            })}
+              {[0, 0.25, 0.5, 0.75, 1].map((f, idx) => {
+                const v = maxBar * f;
+                const y = bpad.top + bplotH - f * bplotH;
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={bpad.left}
+                      y1={y}
+                      x2={bw - bpad.right}
+                      y2={y}
+                      stroke="#E2E8F0"
+                      strokeDasharray={idx === 0 ? undefined : '3 3'}
+                    />
+                    <text
+                      x={bpad.left - 8}
+                      y={y + 4}
+                      textAnchor="end"
+                      className="fill-slate-400 text-[10px] font-mono-num"
+                    >
+                      {v >= 1000000 ? `${(v / 1000000).toFixed(1)}M` : `${Math.round(v / 1000)}k`}
+                    </text>
+                  </g>
+                );
+              })}
 
-            {barRows.map((r, i) => {
-              const cx = bpad.left + i * bGroupW + bGroupW / 2;
-              const inH = (r.inbound / maxBar) * bplotH;
-              const outH = (r.outbound / maxBar) * bplotH;
-              const isFocused = focusedRow?.raw.id === r.raw.id;
-              const isHov = hoverBarIdx === i || isFocused;
-              const isDim =
-                (hoverBarIdx !== null && hoverBarIdx !== i) ||
-                (hoverBarIdx === null && focusedRow !== null && !isFocused);
+              {/* Animated gradient baseline sweep */}
+              <rect
+                x={bpad.left}
+                y={bpad.top + bplotH - 1}
+                width={bplotW}
+                height={2}
+                rx={1}
+                fill="url(#annBaseLineGrad)"
+                className="kn-baseline-draw pointer-events-none"
+              />
 
-              return (
-                <g
-                  key={r.raw.id}
-                  className="cursor-pointer transition-opacity duration-150"
-                  opacity={isDim ? 0.35 : 1}
-                  onMouseEnter={() => setHoverBarIdx(i)}
-                  onClick={() => {
-                    const monthNum =
-                      selectedYear === '2027' ? r.raw.sortOrder - 12 : r.raw.sortOrder;
-                    onSelectMonthIndex(focusedRow?.raw.id === r.raw.id ? 'all' : monthNum);
-                  }}
-                >
+              {barRows.map((r, i) => {
+                const cx = bpad.left + i * bGroupW + bGroupW / 2;
+                const inH = (r.inbound / maxBar) * bplotH;
+                const outH = (r.outbound / maxBar) * bplotH;
+                const isFocused = focusedRow?.raw.id === r.raw.id;
+                const isHov = hoverBarIdx === i || isFocused;
+                const isDim =
+                  (hoverBarIdx !== null && hoverBarIdx !== i) ||
+                  (hoverBarIdx === null && focusedRow !== null && !isFocused);
+
+                return (
                   <g
-                    style={{
-                      transformOrigin: `${cx}px ${bpad.top + bplotH}px`,
-                      transform: isHov ? 'scaleY(1.04) scaleX(1.08)' : 'scale(1)',
-                      transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
-                      filter: isHov ? 'url(#annBarGlow)' : undefined,
+                    key={r.raw.id}
+                    className="cursor-pointer transition-opacity duration-200"
+                    opacity={isDim ? 0.3 : 1}
+                    onMouseEnter={() => setHoverBarIdx(i)}
+                    onClick={() => {
+                      const monthNum =
+                        selectedYear === '2027' ? r.raw.sortOrder - 12 : r.raw.sortOrder;
+                      onSelectMonthIndex(focusedRow?.raw.id === r.raw.id ? 'all' : monthNum);
                     }}
                   >
+                    {/* Hover Spotlight Column */}
+                    {isHov && (
+                      <rect
+                        x={cx - bGroupW * 0.44}
+                        y={bpad.top}
+                        width={bGroupW * 0.88}
+                        height={bplotH}
+                        rx={6}
+                        fill="url(#annBarSpot)"
+                      />
+                    )}
+
+                    {/* Staggered Wave-Spring Rise Wrapper */}
+                    <g
+                      className="kn-bar-rise"
+                      style={{
+                        transformOrigin: `${cx}px ${bpad.top + bplotH}px`,
+                        animationDelay: `${i * 0.055}s`,
+                      }}
+                    >
+                      <g
+                        style={{
+                          transformOrigin: `${cx}px ${bpad.top + bplotH}px`,
+                          transform: isHov ? 'scaleY(1.06) scaleX(1.13)' : 'scale(1)',
+                          transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+                          filter: isHov ? 'url(#annBarGlow)' : undefined,
+                        }}
+                      >
+                        {/* Inbound bar */}
+                        <rect
+                          x={cx - bBarW - 1.5}
+                          y={bpad.top + bplotH - inH}
+                          width={bBarW}
+                          height={Math.max(2, inH)}
+                          rx={3.5}
+                          fill={isHov ? 'url(#annInBarGrad)' : '#043366'}
+                        />
+                        {/* Outbound bar */}
+                        <rect
+                          x={cx + 1.5}
+                          y={bpad.top + bplotH - outH}
+                          width={bBarW}
+                          height={Math.max(2, outH)}
+                          rx={3.5}
+                          fill={isHov ? 'url(#annOutBarGrad)' : '#0099DA'}
+                        />
+                        {/* Luminous rising sheen & top cap glow on hovered bars */}
+                        {isHov && r.inbound > 0 && (
+                          <>
+                            <rect
+                              x={cx - bBarW - 1.5}
+                              y={bpad.top + bplotH - inH}
+                              width={bBarW}
+                              height={Math.max(2, inH)}
+                              rx={3.5}
+                              fill="url(#annBarSheen)"
+                              className="kn-bar-shimmer pointer-events-none"
+                            />
+                            <rect
+                              x={cx - bBarW - 1.5}
+                              y={bpad.top + bplotH - inH}
+                              width={bBarW}
+                              height={3}
+                              rx={1.5}
+                              fill="#7DD3FC"
+                              opacity={0.9}
+                              className="pointer-events-none"
+                            />
+                          </>
+                        )}
+                        {isHov && r.outbound > 0 && (
+                          <>
+                            <rect
+                              x={cx + 1.5}
+                              y={bpad.top + bplotH - outH}
+                              width={bBarW}
+                              height={Math.max(2, outH)}
+                              rx={3.5}
+                              fill="url(#annBarSheen)"
+                              className="kn-bar-shimmer pointer-events-none"
+                              style={{ animationDelay: '0.2s' }}
+                            />
+                            <rect
+                              x={cx + 1.5}
+                              y={bpad.top + bplotH - outH}
+                              width={bBarW}
+                              height={3}
+                              rx={1.5}
+                              fill="#FFFFFF"
+                              opacity={0.9}
+                              className="pointer-events-none"
+                            />
+                          </>
+                        )}
+                      </g>
+                    </g>
+
+                    {isHov && r.inbound > 0 && (
+                      <text
+                        x={cx - bBarW / 2 - 1.5}
+                        y={Math.max(14, bpad.top + bplotH - inH - 12)}
+                        textAnchor="middle"
+                        className="fill-[#043366] text-[9px] font-mono-num font-bold pointer-events-none"
+                      >
+                        {r.inbound >= 1000000
+                          ? `${(r.inbound / 1000000).toFixed(2)}M`
+                          : `${Math.round(r.inbound / 1000)}k`}
+                      </text>
+                    )}
+                    {isHov && r.outbound > 0 && (
+                      <text
+                        x={cx + bBarW / 2 + 1.5}
+                        y={Math.max(14, bpad.top + bplotH - outH - 12)}
+                        textAnchor="middle"
+                        className="fill-[#0099DA] text-[9px] font-mono-num font-bold pointer-events-none"
+                      >
+                        {r.outbound >= 1000000
+                          ? `${(r.outbound / 1000000).toFixed(2)}M`
+                          : `${Math.round(r.outbound / 1000)}k`}
+                      </text>
+                    )}
+
+                    {/* Active Month Label Pill */}
+                    {isHov && (
+                      <rect
+                        x={cx - 16}
+                        y={bh - 22}
+                        width={32}
+                        height={16}
+                        rx={5}
+                        fill="#043366"
+                        className="pointer-events-none"
+                      />
+                    )}
+                    <text
+                      x={cx}
+                      y={bh - 10.5}
+                      textAnchor="middle"
+                      className={`text-[10px] pointer-events-none ${
+                        isHov ? 'fill-white font-bold' : 'fill-slate-500'
+                      }`}
+                    >
+                      {r.raw.monthName.slice(0, 3)}
+                    </text>
+
+                    {/* Invisible full-column hit target so hovering empty space above small bars triggers smoothly */}
                     <rect
-                      x={cx - bBarW - 1.5}
-                      y={bpad.top + bplotH - inH}
-                      width={bBarW}
-                      height={Math.max(2, inH)}
-                      rx={3}
-                      fill="#043366"
-                    />
-                    <rect
-                      x={cx + 1.5}
-                      y={bpad.top + bplotH - outH}
-                      width={bBarW}
-                      height={Math.max(2, outH)}
-                      rx={3}
-                      fill="#0099DA"
+                      x={cx - bGroupW / 2}
+                      y={bpad.top}
+                      width={bGroupW}
+                      height={bplotH + 24}
+                      fill="transparent"
                     />
                   </g>
+                );
+              })}
+            </svg>
 
-                  {isHov && r.inbound > 0 && (
-                    <text
-                      x={cx - bBarW / 2 - 1.5}
-                      y={Math.max(14, bpad.top + bplotH - inH - 6)}
-                      textAnchor="middle"
-                      className="fill-[#043366] text-[9px] font-mono-num font-bold"
-                    >
-                      {r.inbound >= 1000000
-                        ? `${(r.inbound / 1000000).toFixed(2)}M`
-                        : `${Math.round(r.inbound / 1000)}k`}
-                    </text>
+            {hoverBarIdx !== null && barRows[hoverBarIdx] && (() => {
+              const br = barRows[hoverBarIdx];
+              const net = br.inbound - br.outbound;
+              const sum = Math.max(1, br.inbound + br.outbound);
+              const inShare = (br.inbound / sum) * 100;
+              return (
+                <div
+                  className="kn-tooltip-in pointer-events-none absolute top-2 z-20 bg-[#043366]/96 backdrop-blur-sm text-white rounded-xl px-3.5 py-2.5 shadow-2xl border border-[#0099DA]/50 text-xs min-w-[195px]"
+                  style={{
+                    left: hoverBarIdx > barRows.length * 0.52 ? '10px' : undefined,
+                    right: hoverBarIdx <= barRows.length * 0.52 ? '10px' : undefined,
+                  }}
+                >
+                  <div className="font-semibold border-b border-white/15 pb-1 mb-1.5">
+                    {br.raw.monthName} {selectedYear}
+                  </div>
+                  <div className="space-y-1 font-mono-num text-[11px]">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">Ingresos:</span>
+                      <strong>
+                        {formatInt(br.inbound)} {unitSuffix}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-sky-200">Salidas:</span>
+                      <strong className="text-[#38BDF8]">
+                        {formatInt(br.outbound)} {unitSuffix}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-4 pt-1 border-t border-white/10">
+                      <span className="text-sky-200">Balance Neto:</span>
+                      <strong className={net >= 0 ? 'text-amber-300' : 'text-emerald-300'}>
+                        {net >= 0 ? `+${formatInt(net)}` : formatInt(net)}
+                      </strong>
+                    </div>
+                  </div>
+                  {br.inbound + br.outbound > 0 && (
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-[#38BDF8]/80 overflow-hidden flex">
+                      <div
+                        className="h-full bg-white transition-all duration-300"
+                        style={{ width: `${inShare}%` }}
+                      />
+                    </div>
                   )}
-                  {isHov && r.outbound > 0 && (
-                    <text
-                      x={cx + bBarW / 2 + 1.5}
-                      y={Math.max(14, bpad.top + bplotH - outH - 6)}
-                      textAnchor="middle"
-                      className="fill-[#0099DA] text-[9px] font-mono-num font-bold"
-                    >
-                      {r.outbound >= 1000000
-                        ? `${(r.outbound / 1000000).toFixed(2)}M`
-                        : `${Math.round(r.outbound / 1000)}k`}
-                    </text>
-                  )}
-
-                  <text
-                    x={cx}
-                    y={bh - 10}
-                    textAnchor="middle"
-                    className={`text-[10px] ${
-                      isHov ? 'fill-[#043366] font-bold' : 'fill-slate-500'
-                    }`}
-                  >
-                    {r.raw.monthName.slice(0, 3)}
-                  </text>
-                </g>
+                </div>
               );
-            })}
-          </svg>
+            })()}
+          </div>
         </InteractiveCard>
       </div>
 
