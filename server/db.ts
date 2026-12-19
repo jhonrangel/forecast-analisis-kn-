@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import type {
+  AnnualProjectionBundle,
+  AnnualProjectionConfig,
+  AnnualProjectionRow,
   DailyEntry,
   FacilitySettings,
   ForecastPlan,
@@ -82,6 +85,34 @@ export function initDatabase() {
       payload_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS annual_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      year_label TEXT NOT NULL,
+      base_cap_pcs INTEGER NOT NULL,
+      mzz_cap_pcs INTEGER NOT NULL,
+      base_cap_cartons INTEGER NOT NULL,
+      mzz_cap_cartons INTEGER NOT NULL,
+      alt_scenario_pct INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS annual_rows (
+      id TEXT PRIMARY KEY,
+      sort_order INTEGER NOT NULL,
+      month_name TEXT NOT NULL,
+      source_label TEXT NOT NULL,
+      loss_pcs INTEGER NOT NULL DEFAULT 0,
+      gain_pcs INTEGER NOT NULL DEFAULT 0,
+      loss_cartons INTEGER NOT NULL DEFAULT 0,
+      gain_cartons INTEGER NOT NULL DEFAULT 0,
+      initial_stock_override_pcs INTEGER,
+      inbound_pcs INTEGER NOT NULL DEFAULT 0,
+      outbound_pcs INTEGER NOT NULL DEFAULT 0,
+      initial_stock_override_cartons INTEGER,
+      inbound_cartons INTEGER NOT NULL DEFAULT 0,
+      outbound_cartons INTEGER NOT NULL DEFAULT 0
+    );
   `);
 
   const existingSettings = db.prepare('SELECT id FROM settings WHERE id = 1').get();
@@ -113,6 +144,73 @@ export function initDatabase() {
   const planCount = (db.prepare('SELECT COUNT(*) as cnt FROM plans').get() as { cnt: number }).cnt;
   if (planCount === 0) {
     seedInitialPlans();
+  }
+
+  const annualCount = (db.prepare('SELECT COUNT(*) as cnt FROM annual_rows').get() as { cnt: number }).cnt;
+  if (annualCount === 0) {
+    seedAnnualProjection();
+  }
+}
+
+function seedAnnualProjection() {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT OR REPLACE INTO annual_config (
+      id, year_label, base_cap_pcs, mzz_cap_pcs, base_cap_cartons,
+      mzz_cap_cartons, alt_scenario_pct, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(1, '2026', 3500000, 730162, 185500, 50706, 85, now);
+
+  const rows: Array<{
+    id: string;
+    order: number;
+    month: string;
+    source: string;
+    initPcs: number | null;
+    inPcs: number;
+    outPcs: number;
+    initCart: number | null;
+    inCart: number;
+    outCart: number;
+  }> = [
+    { id: 'ann-01', order: 1, month: 'Enero', source: 'DECEMBER', initPcs: 1800644, inPcs: 1661478, outPcs: 1117374, initCart: 125045, inCart: 115380, outCart: 77595 },
+    { id: 'ann-02', order: 2, month: 'Febrero', source: 'JANUARY', initPcs: null, inPcs: 1670811, outPcs: 795526, initCart: null, inCart: 116029, outCart: 55245 },
+    { id: 'ann-03', order: 3, month: 'Marzo', source: 'FEBRUARY', initPcs: null, inPcs: 674804, outPcs: 882097, initCart: null, inCart: 46861, outCart: 61257 },
+    { id: 'ann-04', order: 4, month: 'Abril', source: 'MARCH', initPcs: null, inPcs: 653631, outPcs: 854239, initCart: null, inCart: 44269, outCart: 59322 },
+    { id: 'ann-05', order: 5, month: 'Mayo', source: 'APRIL', initPcs: null, inPcs: 508291, outPcs: 769857, initCart: 195287, inCart: 31901, outCart: 55787 },
+    { id: 'ann-06', order: 6, month: 'Junio', source: 'MAY', initPcs: null, inPcs: 1142731, outPcs: 748521, initCart: 177123, inCart: 83164, outCart: 53466 },
+    { id: 'ann-07', order: 7, month: 'Julio', source: 'JUNE', initPcs: 2038637, inPcs: 1379734, outPcs: 945642, initCart: 141572, inCart: 77699, outCart: 67546 },
+    { id: 'ann-08', order: 8, month: 'Agosto', source: 'JULY', initPcs: 2391038, inPcs: 0, outPcs: 0, initCart: 166044, inCart: 0, outCart: 0 },
+    { id: 'ann-09', order: 9, month: 'Septiembre', source: 'AUGUST', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+    { id: 'ann-10', order: 10, month: 'Octubre', source: 'SEPTEMBER', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+    { id: 'ann-11', order: 11, month: 'Noviembre', source: 'OCTOBER', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+    { id: 'ann-12', order: 12, month: 'Diciembre', source: 'NOVEMBER', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+    { id: 'ann-13', order: 13, month: 'Enero 27', source: 'DECEMBER 26', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+    { id: 'ann-14', order: 14, month: 'Febrero 27', source: 'JANUARY 27', initPcs: null, inPcs: 0, outPcs: 0, initCart: null, inCart: 0, outCart: 0 },
+  ];
+
+  const ins = db.prepare(`
+    INSERT INTO annual_rows (
+      id, sort_order, month_name, source_label,
+      loss_pcs, gain_pcs, loss_cartons, gain_cartons,
+      initial_stock_override_pcs, inbound_pcs, outbound_pcs,
+      initial_stock_override_cartons, inbound_cartons, outbound_cartons
+    ) VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const r of rows) {
+    ins.run(
+      r.id,
+      r.order,
+      r.month,
+      r.source,
+      r.initPcs,
+      r.inPcs,
+      r.outPcs,
+      r.initCart,
+      r.inCart,
+      r.outCart
+    );
   }
 }
 
@@ -798,4 +896,125 @@ export function restoreSnapshot(planId: string, snapshotId: string): PlanBundle 
 
   tx();
   return getPlanBundle(planId);
+}
+
+export function getAnnualProjection(): AnnualProjectionBundle {
+  const cfgRow = db.prepare('SELECT * FROM annual_config WHERE id = 1').get() as Record<string, unknown>;
+  const rowList = db
+    .prepare('SELECT * FROM annual_rows ORDER BY sort_order ASC')
+    .all() as Array<Record<string, unknown>>;
+
+  const config: AnnualProjectionConfig = {
+    id: Number(cfgRow.id),
+    yearLabel: String(cfgRow.year_label),
+    baseCapPcs: Number(cfgRow.base_cap_pcs),
+    mzzCapPcs: Number(cfgRow.mzz_cap_pcs),
+    baseCapCartons: Number(cfgRow.base_cap_cartons),
+    mzzCapCartons: Number(cfgRow.mzz_cap_cartons),
+    altScenarioPct: Number(cfgRow.alt_scenario_pct),
+    updatedAt: String(cfgRow.updated_at),
+  };
+
+  const rows: AnnualProjectionRow[] = rowList.map((r) => ({
+    id: String(r.id),
+    sortOrder: Number(r.sort_order),
+    monthName: String(r.month_name),
+    sourceLabel: String(r.source_label),
+    lossPcs: Number(r.loss_pcs),
+    gainPcs: Number(r.gain_pcs),
+    lossCartons: Number(r.loss_cartons),
+    gainCartons: Number(r.gain_cartons),
+    initialStockOverridePcs:
+      r.initial_stock_override_pcs === null || r.initial_stock_override_pcs === undefined
+        ? null
+        : Number(r.initial_stock_override_pcs),
+    inboundPcs: Number(r.inbound_pcs),
+    outboundPcs: Number(r.outbound_pcs),
+    initialStockOverrideCartons:
+      r.initial_stock_override_cartons === null || r.initial_stock_override_cartons === undefined
+        ? null
+        : Number(r.initial_stock_override_cartons),
+    inboundCartons: Number(r.inbound_cartons),
+    outboundCartons: Number(r.outbound_cartons),
+  }));
+
+  return { config, rows };
+}
+
+export function updateAnnualConfig(
+  patch: Partial<AnnualProjectionConfig>
+): AnnualProjectionBundle {
+  const current = getAnnualProjection().config;
+  const next = {
+    ...current,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  };
+
+  db.prepare(`
+    UPDATE annual_config SET
+      year_label = ?,
+      base_cap_pcs = ?,
+      mzz_cap_pcs = ?,
+      base_cap_cartons = ?,
+      mzz_cap_cartons = ?,
+      alt_scenario_pct = ?,
+      updated_at = ?
+    WHERE id = 1
+  `).run(
+    next.yearLabel,
+    Math.max(1, Math.round(next.baseCapPcs)),
+    Math.max(0, Math.round(next.mzzCapPcs)),
+    Math.max(1, Math.round(next.baseCapCartons)),
+    Math.max(0, Math.round(next.mzzCapCartons)),
+    Math.min(100, Math.max(10, Math.round(next.altScenarioPct))),
+    next.updatedAt
+  );
+
+  return getAnnualProjection();
+}
+
+export function updateAnnualRow(
+  rowId: string,
+  patch: Partial<AnnualProjectionRow>
+): AnnualProjectionBundle | null {
+  const bundle = getAnnualProjection();
+  const curr = bundle.rows.find((r) => r.id === rowId);
+  if (!curr) return null;
+
+  const next: AnnualProjectionRow = {
+    ...curr,
+    ...patch,
+  };
+
+  db.prepare(`
+    UPDATE annual_rows SET
+      loss_pcs = ?,
+      gain_pcs = ?,
+      loss_cartons = ?,
+      gain_cartons = ?,
+      initial_stock_override_pcs = ?,
+      inbound_pcs = ?,
+      outbound_pcs = ?,
+      initial_stock_override_cartons = ?,
+      inbound_cartons = ?,
+      outbound_cartons = ?
+    WHERE id = ?
+  `).run(
+    Math.max(0, Math.round(next.lossPcs)),
+    Math.max(0, Math.round(next.gainPcs)),
+    Math.max(0, Math.round(next.lossCartons)),
+    Math.max(0, Math.round(next.gainCartons)),
+    next.initialStockOverridePcs === null ? null : Math.max(0, Math.round(next.initialStockOverridePcs)),
+    Math.max(0, Math.round(next.inboundPcs)),
+    Math.max(0, Math.round(next.outboundPcs)),
+    next.initialStockOverrideCartons === null
+      ? null
+      : Math.max(0, Math.round(next.initialStockOverrideCartons)),
+    Math.max(0, Math.round(next.inboundCartons)),
+    Math.max(0, Math.round(next.outboundCartons)),
+    rowId
+  );
+
+  return getAnnualProjection();
 }

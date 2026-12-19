@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   BookmarkCheck,
+  Calendar,
+  CalendarDays,
   CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Package,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { AnnualProjectionTab } from './components/AnnualProjectionTab';
 import { ArcGauge } from './components/ArcGauge';
 import { ConfigDrawer } from './components/ConfigDrawer';
 import { DailyCapacityGrid } from './components/DailyCapacityGrid';
@@ -20,6 +26,9 @@ import { OccupancyProjectionChart } from './components/OccupancyProjectionChart'
 import { OutboundMixDonut } from './components/OutboundMixDonut';
 import { QuickRegisterPanel } from './components/QuickRegisterPanel';
 import type {
+  AnnualProjectionBundle,
+  AnnualProjectionConfig,
+  AnnualProjectionRow,
   DailyEntry,
   FacilitySettings,
   ForecastPlan,
@@ -34,7 +43,26 @@ import {
   toUnitNumber,
 } from './utils/calculations';
 
+const MONTHS_2026 = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
 export default function App() {
+  const [mainTab, setMainTab] = useState<'annual' | 'daily'>('annual');
+  const [selectedYear, setSelectedYear] = useState<'2026' | '2027'>('2026');
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState<number | 'all'>('all');
+  const [annual, setAnnual] = useState<AnnualProjectionBundle | null>(null);
   const [settings, setSettings] = useState<FacilitySettings | null>(null);
   const [plans, setPlans] = useState<ForecastPlan[]>([]);
   const [monthlySummaries, setMonthlySummaries] = useState<MonthlyPlanSummary[]>([]);
@@ -80,10 +108,11 @@ export default function App() {
     async function bootstrap() {
       try {
         setLoading(true);
-        const [setRes, plansRes, summaryRes] = await Promise.all([
+        const [setRes, plansRes, summaryRes, annualRes] = await Promise.all([
           fetch('/api/settings'),
           fetch('/api/plans'),
           fetch('/api/plans-summary'),
+          fetch('/api/annual'),
         ]);
         if (!setRes.ok || !plansRes.ok) {
           throw new Error('Error conectando con la base de datos SQLite.');
@@ -93,11 +122,15 @@ export default function App() {
         const summaryJson: MonthlyPlanSummary[] = summaryRes.ok
           ? await summaryRes.json()
           : [];
+        const annualJson: AnnualProjectionBundle | null = annualRes.ok
+          ? await annualRes.json()
+          : null;
         if (cancelled) return;
 
         setSettings(setJson);
         setPlans(plansJson);
         setMonthlySummaries(summaryJson);
+        setAnnual(annualJson);
 
         const initialId = plansJson[0]?.id;
         if (initialId) {
@@ -121,7 +154,80 @@ export default function App() {
   const handleSelectPlan = async (planId: string) => {
     setActivePlanId(planId);
     setSelectedDayNum(1);
+    const matched = plans.find((p) => p.id === planId);
+    if (matched) {
+      if (matched.year === 2026 || matched.year === 2027) {
+        setSelectedYear(String(matched.year) as '2026' | '2027');
+      }
+      setSelectedMonthIndex(matched.monthIndex);
+    }
     await loadPlanBundle(planId);
+  };
+
+  const handleHeaderYearChange = async (yr: '2026' | '2027') => {
+    setSelectedYear(yr);
+    setSelectedMonthIndex('all');
+    const yrPlan = plans.find((p) => p.year === Number(yr));
+    if (yrPlan && mainTab === 'daily') {
+      setActivePlanId(yrPlan.id);
+      await loadPlanBundle(yrPlan.id);
+    }
+  };
+
+  const handleHeaderMonthChange = async (month: number | 'all') => {
+    setSelectedMonthIndex(month);
+    if (month !== 'all') {
+      const match = plans.find(
+        (p) => p.year === Number(selectedYear) && p.monthIndex === month
+      );
+      if (match) {
+        setActivePlanId(match.id);
+        await loadPlanBundle(match.id);
+      }
+    }
+  };
+
+  const handleStepMonth = (dir: -1 | 1) => {
+    const maxMonth = selectedYear === '2027' ? 2 : 12;
+    if (selectedMonthIndex === 'all') {
+      handleHeaderMonthChange(dir === 1 ? 1 : maxMonth);
+      return;
+    }
+    const next = selectedMonthIndex + dir;
+    if (next < 1 || next > maxMonth) {
+      handleHeaderMonthChange('all');
+    } else {
+      handleHeaderMonthChange(next);
+    }
+  };
+
+  const handleUpdateAnnualConfig = async (patch: Partial<AnnualProjectionConfig>) => {
+    const res = await fetch('/api/annual/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated: AnnualProjectionBundle = await res.json();
+      setAnnual(updated);
+      notify('Capacidades anuales actualizadas en SQLite.');
+    }
+  };
+
+  const handleUpdateAnnualRow = async (
+    rowId: string,
+    patch: Partial<AnnualProjectionRow>
+  ) => {
+    const res = await fetch(`/api/annual/rows/${encodeURIComponent(rowId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated: AnnualProjectionBundle = await res.json();
+      setAnnual(updated);
+      notify('Proyección mensual guardada en base de datos.');
+    }
   };
 
   const results = useMemo(() => {
@@ -416,10 +522,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Sleek Corporate Header Bar with Seamless Kuehne+Nagel Logo */}
+      {/* Sleek Corporate Header Bar with Seamless Kuehne+Nagel Logo + Center Year/Month Filter */}
       <header className="bg-[#043366] text-white sticky top-0 z-30 border-b border-white/10 shadow-sm no-print">
         <div className="max-w-[1440px] mx-auto px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
+          <div className="flex flex-wrap items-center gap-4 min-w-0">
             <img
               src="/assets/aistudio/image_9f3ea043.png"
               alt="Kuehne+Nagel"
@@ -435,65 +541,190 @@ export default function App() {
                 {settings.facilityName}
               </div>
             </div>
+
+            {/* Center-Left Year & Month Filter ("al lado en medio") */}
+            <div className="flex flex-wrap items-center gap-2 bg-white/10 border border-white/20 rounded-xl px-2.5 py-1.5 backdrop-blur-xs">
+              <div className="flex items-center gap-1.5 pr-2 border-r border-white/20">
+                <Calendar className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                <span className="text-[10px] uppercase tracking-wider text-sky-200 font-semibold">
+                  Año
+                </span>
+                <select
+                  aria-label="Seleccionar año"
+                  value={selectedYear}
+                  onChange={(e) => handleHeaderYearChange(e.target.value as '2026' | '2027')}
+                  className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold font-mono-num px-2 py-1 rounded-md outline-none cursor-pointer [&>option]:text-slate-900"
+                >
+                  <option value="2026">2026</option>
+                  <option value="2027">2027</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleStepMonth(-1)}
+                  title="Mes anterior"
+                  className="p-1 text-sky-200 hover:text-white hover:bg-white/15 rounded-md transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+
+                <span className="text-[10px] uppercase tracking-wider text-sky-200 font-semibold hidden md:inline">
+                  Mes
+                </span>
+                <select
+                  aria-label="Filtrar por mes"
+                  value={selectedMonthIndex === 'all' ? 'all' : String(selectedMonthIndex)}
+                  onChange={(e) =>
+                    handleHeaderMonthChange(
+                      e.target.value === 'all' ? 'all' : Number(e.target.value)
+                    )
+                  }
+                  className="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-2.5 py-1 rounded-md outline-none cursor-pointer [&>option]:text-slate-900"
+                >
+                  <option value="all">
+                    {selectedYear === '2026'
+                      ? 'Enero – Diciembre (Todo 2026)'
+                      : 'Enero – Febrero (Todo 2027)'}
+                  </option>
+                  {(selectedYear === '2027' ? MONTHS_2026.slice(0, 2) : MONTHS_2026).map(
+                    (mName, idx) => (
+                      <option key={mName} value={idx + 1}>
+                        {mName} {selectedYear}
+                      </option>
+                    )
+                  )}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => handleStepMonth(1)}
+                  title="Mes siguiente"
+                  className="p-1 text-sky-200 hover:text-white hover:bg-white/15 rounded-md transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="flex items-center bg-white/10 rounded-lg border border-white/15 p-0.5">
-              <select
-                value={activePlanId}
-                onChange={(e) => handleSelectPlan(e.target.value)}
-                className="bg-transparent text-white text-xs font-medium px-2.5 py-1.5 outline-none cursor-pointer [&>option]:text-slate-900"
-              >
-                {plans.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+          {mainTab === 'daily' ? (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="flex items-center bg-white/10 rounded-lg border border-white/15 p-0.5">
+                <select
+                  value={activePlanId}
+                  onChange={(e) => handleSelectPlan(e.target.value)}
+                  className="bg-transparent text-white text-xs font-medium px-2.5 py-1.5 outline-none cursor-pointer [&>option]:text-slate-900"
+                >
+                  {plans.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowNewPlanModal(true)}
+                  title="Crear nuevo mes"
+                  className="p-1.5 text-sky-200 hover:text-white hover:bg-white/10 rounded-md transition-colors cursor-pointer"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowNewPlanModal(true)}
-                title="Crear nuevo mes"
-                className="p-1.5 text-sky-200 hover:text-white hover:bg-white/10 rounded-md transition-colors cursor-pointer"
+                onClick={() => setShowSnapshotModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0099DA] hover:bg-[#0088C4] rounded-lg transition-all hover:shadow-md cursor-pointer whitespace-nowrap shrink-0"
               >
-                <CalendarPlus className="w-3.5 h-3.5" />
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                Guardar Corte
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowConfigDrawer(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Personalizar
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setShowSnapshotModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0099DA] hover:bg-[#0088C4] rounded-lg transition-all hover:shadow-md cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <BookmarkCheck className="w-3.5 h-3.5" />
-              Guardar Corte
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowConfigDrawer(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Personalizar
-            </button>
-          </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMainTab('daily')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0099DA] hover:bg-[#0088C4] rounded-lg transition-all hover:shadow-md cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                Ir a Seguimiento Diario
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Secondary Sub-toolbar */}
+      {/* Secondary Sub-toolbar with Primary Two-Tab Navigation */}
       <div className="bg-white border-b border-slate-200 px-5 py-2.5 no-print">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span className="font-semibold text-[#043366]">{bundle.plan.name}</span>
-            <span aria-hidden="true">·</span>
-            <span>Capacidad: <strong className="font-mono-num text-slate-700">{formatInt(totalCapacityPcs)} pcs</strong></span>
-            <span aria-hidden="true">·</span>
-            <span><strong className="font-mono-num text-slate-700">{formatInt(bundle.plan.cartonsCapacity)}</strong> cartones</span>
-            <span aria-hidden="true">·</span>
-            <span><strong className="font-mono-num text-slate-700">{formatInt(settings.palletPositions)}</strong> ubicaciones</span>
-            <span aria-hidden="true">·</span>
-            <span>Base de datos SQLite activa (sin Gmail)</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <nav
+              aria-label="Vistas principales"
+              className="flex items-center p-1 bg-slate-100 border border-slate-200/80 rounded-xl"
+            >
+              <button
+                type="button"
+                onClick={() => setMainTab('annual')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  mainTab === 'annual'
+                    ? 'bg-[#043366] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#043366]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Proyección Anual 2026
+              </button>
+              <button
+                type="button"
+                onClick={() => setMainTab('daily')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  mainTab === 'daily'
+                    ? 'bg-[#043366] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#043366]'
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                Seguimiento Diario (+MZZ)
+              </button>
+            </nav>
+
+            {mainTab === 'daily' ? (
+              <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500">
+                <span className="font-semibold text-[#043366]">{bundle.plan.name}</span>
+                <span aria-hidden="true">·</span>
+                <span>Base: <strong className="font-mono-num text-slate-700">{formatInt(bundle.plan.baseCapacityPcs)}</strong></span>
+                <span aria-hidden="true">+</span>
+                <span>MZZ: <strong className="font-mono-num text-slate-700">{formatInt(bundle.plan.mezzanineCapacityPcs)}</strong></span>
+                <span aria-hidden="true">=</span>
+                <span>Total: <strong className="font-mono-num text-[#043366]">{formatInt(totalCapacityPcs)} pcs</strong></span>
+                <span aria-hidden="true">·</span>
+                <span><strong className="font-mono-num text-slate-700">{formatInt(bundle.plan.cartonsCapacity)}</strong> cartones</span>
+              </div>
+            ) : (
+              annual && (
+                <div className="hidden lg:flex items-center gap-2 text-xs text-slate-500">
+                  <span className="font-semibold text-[#043366]">Capacidades {selectedYear}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>HSA+RACK: <strong className="font-mono-num text-slate-700">{formatInt(unitMode === 'cartons' ? annual.config.baseCapCartons : annual.config.baseCapPcs)} {unitMode === 'cartons' ? 'cjs' : 'pcs'}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span>Mzz: <strong className="font-mono-num text-slate-700">{formatInt(unitMode === 'cartons' ? annual.config.mzzCapCartons : annual.config.mzzCapPcs)}</strong></span>
+                  <span aria-hidden="true">·</span>
+                  <span>Total: <strong className="font-mono-num text-[#043366]">{formatInt(unitMode === 'cartons' ? annual.config.baseCapCartons + annual.config.mzzCapCartons : annual.config.baseCapPcs + annual.config.mzzCapPcs)} {unitMode === 'cartons' ? 'cjs' : 'pcs'}</strong></span>
+                </div>
+              )
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -523,14 +754,16 @@ export default function App() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#0099DA]/60 hover:text-[#043366] rounded-lg transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Excel CSV
-            </button>
+            {mainTab === 'daily' && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:border-[#0099DA]/60 hover:text-[#043366] rounded-lg transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Excel CSV
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -543,6 +776,58 @@ export default function App() {
           </div>
         )}
 
+        {mainTab === 'annual' && annual ? (
+          <AnnualProjectionTab
+            annual={annual}
+            unitMode={unitMode}
+            selectedYear={selectedYear}
+            selectedMonthIndex={selectedMonthIndex}
+            onSelectMonthIndex={handleHeaderMonthChange}
+            onUpdateConfig={handleUpdateAnnualConfig}
+            onUpdateRow={handleUpdateAnnualRow}
+          />
+        ) : (
+          <>
+        {selectedMonthIndex !== 'all' &&
+          !plans.some(
+            (p) => p.year === Number(selectedYear) && p.monthIndex === selectedMonthIndex
+          ) && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#043366]">
+                No hay planilla diaria registrada todavía para{' '}
+                <strong>
+                  {MONTHS_2026[selectedMonthIndex - 1]} {selectedYear}
+                </strong>
+                . Mostrando datos de <strong>{bundle.plan.name}</strong>.
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mName = MONTHS_2026[selectedMonthIndex - 1];
+                    await handleCreatePlan({
+                      name: `${mName} ${selectedYear}`,
+                      monthLabel: mName,
+                      year: Number(selectedYear),
+                      monthIndex: selectedMonthIndex,
+                      initialStockPcs: bundle.plan.initialStockPcs,
+                      copyFromPlanId: bundle.plan.id,
+                    });
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-[#043366] hover:bg-[#022347] rounded-lg cursor-pointer"
+                >
+                  Crear {MONTHS_2026[selectedMonthIndex - 1]} {selectedYear}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleHeaderMonthChange(bundle.plan.monthIndex)}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                >
+                  Ver {bundle.plan.name}
+                </button>
+              </div>
+            </div>
+          )}
         {/* Row 1: 4 Blue Semicircular Arc Gauge KPI Cards (matching reference image style in blue) */}
         {activeSummary && activeResult && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -714,6 +999,8 @@ export default function App() {
             onUpdateDay={handleUpdateDay}
           />
         </InteractiveCard>
+          </>
+        )}
       </main>
 
       {/* Slide-Over Customization Drawer */}

@@ -6,12 +6,15 @@ import {
   deletePlan,
   deleteScenario,
   getAllPlansSummaries,
+  getAnnualProjection,
   getPlanBundle,
   getSettings,
   initDatabase,
   listPlans,
   restoreSnapshot,
   saveSnapshot,
+  updateAnnualConfig,
+  updateAnnualRow,
   updateDailyEntries,
   updatePlanMeta,
   updateSettings,
@@ -130,6 +133,25 @@ async function startServer() {
     const restored = restoreSnapshot(req.params.id, req.params.snapshotId);
     if (!restored) return res.status(404).json({ error: 'Snapshot not found' });
     res.json(restored);
+  });
+
+  // Annual Projection 2026 API
+  app.get('/api/annual', (_req, res) => {
+    res.json(getAnnualProjection());
+  });
+
+  app.put('/api/annual/config', (req, res) => {
+    try {
+      res.json(updateAnnualConfig(req.body ?? {}));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid annual config' });
+    }
+  });
+
+  app.put('/api/annual/rows/:id', (req, res) => {
+    const updated = updateAnnualRow(req.params.id, req.body ?? {});
+    if (!updated) return res.status(404).json({ error: 'Annual row not found' });
+    res.json(updated);
   });
 
   // Serve public assets explicitly so favicon and uploaded logos always resolve

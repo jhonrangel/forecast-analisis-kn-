@@ -7,6 +7,7 @@ interface ArcGaugeProps {
   title: string;
   subtitle: string;
   metricText: string;
+  secondaryMetricText?: string;
   color?: string;
   externalHovered?: boolean;
 }
@@ -17,6 +18,7 @@ export const ArcGauge: React.FC<ArcGaugeProps> = ({
   title,
   subtitle,
   metricText,
+  secondaryMetricText,
   color = '#0099DA',
   externalHovered,
 }) => {
@@ -238,6 +240,11 @@ export const ArcGauge: React.FC<ArcGaugeProps> = ({
         <div className="text-xs font-mono-num font-semibold text-slate-800 pt-0.5">
           {metricText}
         </div>
+        {secondaryMetricText && (
+          <div className="text-[11px] font-mono-num font-medium text-slate-500 leading-tight">
+            {secondaryMetricText}
+          </div>
+        )}
       </div>
     </div>
   );

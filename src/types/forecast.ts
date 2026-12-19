@@ -136,3 +136,37 @@ export interface MonthlyPlanSummary {
   totalDaysCount: number;
 }
 
+export interface AnnualProjectionConfig {
+  id: number;
+  yearLabel: string;
+  baseCapPcs: number;
+  mzzCapPcs: number;
+  baseCapCartons: number;
+  mzzCapCartons: number;
+  altScenarioPct: number; // default 85%
+  updatedAt: string;
+}
+
+export interface AnnualProjectionRow {
+  id: string;
+  sortOrder: number;
+  monthName: string;
+  sourceLabel: string; // e.g., DECEMBER, JANUARY...
+  lossPcs: number;
+  gainPcs: number;
+  lossCartons: number;
+  gainCartons: number;
+  initialStockOverridePcs: number | null;
+  inboundPcs: number;
+  outboundPcs: number;
+  initialStockOverrideCartons: number | null;
+  inboundCartons: number;
+  outboundCartons: number;
+}
+
+export interface AnnualProjectionBundle {
+  config: AnnualProjectionConfig;
+  rows: AnnualProjectionRow[];
+}
+
+
